@@ -10,6 +10,8 @@ Language: Python (>= 3.10)
 [![Latest PyPI package](https://badge.fury.io/py/e_x.svg)](https://pypi.org/project/e-x/)
 [![Build Status](https://github.com/spesmilo/electrumx/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/spesmilo/electrumx/actions/workflows/ci.yml)
 
+There is also a Rust implementation found here: https://github.com/vergecurrency/verge-mempool/tree/main/electrs
+
 This project is a fork of [kyuupichan/electrumx](https://github.com/kyuupichan/electrumx).
 The original author dropped support for Bitcoin, which we intend to keep.
 
