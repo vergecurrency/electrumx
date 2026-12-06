@@ -50,7 +50,8 @@ import electrumx.server.block_processor as block_proc
 import electrumx.server.daemon as daemon
 from electrumx.server.session import (ElectrumX, DashElectrumX,
                                       SmartCashElectrumX, AuxPoWElectrumX,
-                                      NameIndexElectrumX, NameIndexAuxPoWElectrumX)
+                                      NameIndexElectrumX, NameIndexAuxPoWElectrumX,
+                                      VergeElectrumX)
 
 
 @dataclass(slots=True)
@@ -711,6 +712,8 @@ class Verge(Coin):
     TX_PER_BLOCK = 1
     STATIC_BLOCK_HEADERS = False
     DESERIALIZER = lib_tx.DeserializerVerge
+    DAEMON = daemon.VergeDaemon
+    SESSIONCLS = VergeElectrumX
 
     POS_VERSION_BIT = 1 << 15
     POS_HEADER_SIZE = 112

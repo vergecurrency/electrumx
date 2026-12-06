@@ -2675,6 +2675,13 @@ class SmartCashElectrumX(DashElectrumX):
         return None
 
 
+class VergeElectrumX(ElectrumX):
+    async def phandle_server_features_async(self):
+        features = await super().phandle_server_features_async()
+        features['verge'] = await self.daemon.pq_capabilities()
+        return features
+
+
 class AuxPoWElectrumX(ElectrumX):
     async def phandle_block_header(self, height, cp_height=0):
         result = await super().phandle_block_header(height, cp_height)

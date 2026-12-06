@@ -53,6 +53,15 @@ the correct locking script, implement PQ key management/signing and backups,
 and understand 112-byte PoS headers and timestamped replay-protected
 transactions. Updating ElectrumX alone does not add those wallet features.
 Broadcasts remain subject to the daemon's activation and transaction rules.
+`server.features.verge` advertises the public `getpqinfo` protocol contract
+when supported by the backing Core daemon. The server shares a 30-second
+cache across clients, caps each refresh at five seconds, and returns
+`available=false` for unavailable, unsupported or incompatible responses.
+Only the static network/protocol objects are forwarded, not wallet data,
+peer information or potentially stale tip observations. Clients must pin
+network/genesis and supported signing rules; this is not an algorithm or
+key-derivation negotiation mechanism. Legacy queries remain available when
+the optional capability RPC is absent.
 PQ destinations can receive funds during the daemon's pre-PoS preparation
 phase while blocks are still PoW; there is no separate ElectrumX activation
 switch. Both single-key PQ and PQ multisig scripts are indexed before and
