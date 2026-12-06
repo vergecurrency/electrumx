@@ -69,9 +69,15 @@ def make_pos_header():
         struct.pack('<I', POS_VERSION),
         bytes.fromhex('11' * 32),
         bytes.fromhex('22' * 32),
-        struct.pack('<III', 1_800_000_000, 0x1D00FFFF, 0),
+        struct.pack('<III', 1_800_000_000, 0, 0),
         bytes.fromhex('33' * 32),
     ))
+
+
+def make_pow_header(version=4):
+    return (struct.pack('<I', version) + bytes.fromhex('11' * 32)
+            + bytes.fromhex('22' * 32)
+            + struct.pack('<III', 1_800_000_000, 0x1e0fffff, 1))
 
 
 def make_pos_transaction(marker=POS_REPLAY_MARKER):
@@ -114,6 +120,36 @@ def test_pos_header_and_transaction_are_parsed():
 def test_pow_header_remains_80_bytes():
     header = struct.pack('<I', 4) + bytes(76)
     assert Verge.block_header(header + b'\x00', 1) == header
+
+
+@pytest.mark.parametrize('coin', NETWORKS)
+@pytest.mark.parametrize('algo_flag', (1, 2, 3, 4, 10))
+@pytest.mark.parametrize('marker', (0, Verge.POS_VERSION_BIT))
+def test_all_pow_algorithms_preserve_legacy_marker_bit(coin, algo_flag, marker):
+    import scrypt
+    header = make_pow_header(4 | (algo_flag << 11) | marker)
+    raw_tx = make_transaction(version=4, outputs=[(1_000_000, PQ_SCRIPT)])
+    height = (coin.POS_ACTIVATION_HEIGHT or 721) - 1
+    block = coin.block(header + b'\x01' + raw_tx + b'\0', height)
+    assert block.header == header
+    assert coin.header_hash_rev(header) == scrypt.hash(header, header, 1024, 1, 1, 32)
+    assert block.transactions[0].serialize() == raw_tx
+    assert block.transactions[0].outputs[0].pk_script == PQ_SCRIPT
+
+
+@pytest.mark.parametrize('coin', NETWORKS)
+def test_pos_header_discriminator_does_not_use_height_or_nonce(coin):
+    header = make_pos_header()
+    assert coin.block_header(header, 0) == header
+    assert coin.header_hash_rev(header) == double_sha256(header)
+    nonzero_nonce = header[:76] + struct.pack('<I', 1) + header[80:]
+    # Core, not this indexer, rejects a PoS header's invalid nonce.
+    assert coin.block_header(nonzero_nonce, 0) == nonzero_nonce
+    assert coin.header_hash_rev(nonzero_nonce) == double_sha256(nonzero_nonce)
+    pow_header = make_pow_header(4 | coin.POS_VERSION_BIT)
+    assert coin.block_header(pow_header + bytes(32), 20_000_000) == pow_header
+    with pytest.raises(CoinError, match='PoW header length'):
+        coin.header_hash_rev(pow_header + bytes(32))
 
 
 def test_invalid_pos_replay_marker_is_rejected():
@@ -270,8 +306,10 @@ def test_legacy_and_pq_transaction_roundtrip(version):
 
 
 @pytest.mark.parametrize('version', (1, POS_TX_VERSION))
-def test_large_pq_scripts_are_not_treated_as_witness(version):
-    script_sig = bytes.fromhex('11' * 3757)
+@pytest.mark.parametrize('proof_size', (3757, 7529, 11301, 18955, 20000))
+def test_large_pq_scripts_are_not_treated_as_witness(version, proof_size):
+    # Encoding fixtures: Core enforces the height-dependent spend limits.
+    script_sig = b'\x11' * proof_size
     raw = make_transaction(version=version,
                            inputs=[(KEY_ID, 3, script_sig, 0xfffffffe)],
                            outputs=[(1_000_000, PQ_SCRIPT)])
@@ -298,11 +336,13 @@ def test_noncanonical_compact_sizes_are_rejected(encoded):
 
 
 @pytest.mark.parametrize('version', (4, POS_VERSION))
-@pytest.mark.parametrize('cut', (0, 3, 4, 79))
+@pytest.mark.parametrize('cut', (0, 3, 4, 71, 72, 75, 76, 79))
 def test_truncated_headers_are_rejected(version, cut):
     header = struct.pack('<I', version) + bytes(108)
     with pytest.raises(CoinError, match='truncated'):
         Verge.block_header(header[:cut], 1)
+    with pytest.raises(CoinError, match='truncated'):
+        Verge.header_hash_rev(header[:cut])
 
 
 @pytest.mark.parametrize('cut', (80, 111))
@@ -325,6 +365,120 @@ def test_header_hashing_and_mixed_pow_pos_chain():
     for malformed in (pow_header + b'\0', pos_header[:-1], pos_header + b'\0'):
         with pytest.raises(CoinError):
             Verge.header_hash_rev(malformed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('coin', NETWORKS)
+@pytest.mark.parametrize('protocol', ((1, 4), (1, 6), (1, 7)))
+@pytest.mark.parametrize('delta,available,requested', (
+    (-3, 3, 3), (-1, 3, 3), (0, 3, 3), (2, 3, 3),
+    (0, 1, 3), (0, 0, 3), (0, 0, 0), (0, 3, 3000),
+))
+@pytest.mark.parametrize('with_checkpoint', (False, True))
+async def test_mobile_header_batches_across_transition(coin, protocol, delta,
+                                                      available, requested,
+                                                      with_checkpoint):
+    activation = coin.POS_ACTIVATION_HEIGHT or 721
+    start = activation + delta
+    headers = []
+    for height in range(start, start + available):
+        header = (make_pow_header(4 | coin.POS_VERSION_BIT) if height < activation
+                  else make_pos_header())
+        headers.append(header)
+
+    def header_offset(height):
+        return min(height, activation) * 80 + max(0, height - activation) * 112
+
+    session = object.__new__(ElectrumX)
+    session.protocol_tuple = protocol
+    session.db = SimpleNamespace(
+        read_headers=AsyncMock(return_value=(b''.join(headers), available)),
+        header_offset=header_offset,
+    )
+    session.bump_cost = Mock()
+    proof = {'root': '44' * 32, 'branch': ['55' * 32]}
+    session._merkle_proof = AsyncMock(return_value=proof)
+    cp_height = start + max(available, requested) if with_checkpoint else 0
+    result = await session.phandle_block_headers(start, requested, cp_height)
+    assert result['count'] == available
+    assert result['max'] == session.MAX_CHUNK_SIZE
+    if protocol >= (1, 6):
+        assert result['headers'] == [header.hex() for header in headers]
+        assert 'hex' not in result
+    else:
+        assert result['hex'] == b''.join(headers).hex()
+        assert 'headers' not in result
+        remaining = bytes.fromhex(result['hex'])
+        for height, expected in enumerate(headers, start):
+            parsed = coin.block_header(remaining, height)
+            assert parsed == expected
+            remaining = remaining[len(parsed):]
+        assert not remaining
+    session.db.read_headers.assert_awaited_once_with(start, min(requested, session.MAX_CHUNK_SIZE))
+    if with_checkpoint and available:
+        session._merkle_proof.assert_awaited_once_with(cp_height, start + available - 1)
+        assert result['root'] == proof['root'] and result['branch'] == proof['branch']
+    else:
+        session._merkle_proof.assert_not_awaited()
+        assert 'root' not in result and 'branch' not in result
+
+
+@pytest.mark.parametrize('coin', NETWORKS)
+@pytest.mark.parametrize('marker', (0, Verge.POS_VERSION_BIT))
+def test_pow_to_pqpos_pq_payment_indexing_and_reorg(coin, marker):
+    # Core validates authorization; this checks indexing of daemon block encodings.
+    activation = coin.POS_ACTIVATION_HEIGHT or 721
+    pq_address = next(address for network, policy, address in PQ_VECTORS
+                      if network is coin and not policy)
+    policy_address = next(address for network, policy, address in PQ_VECTORS
+                          if network is coin and policy)
+    legacy_address = Base58.encode_check(coin.P2PKH_VERBYTE + bytes.fromhex('22' * 20))
+    scripts = [coin.pay_to_address_script(address)
+               for address in (legacy_address, pq_address, policy_address)]
+    funding_raw = make_transaction(version=4, outputs=[(10_000_000, script) for script in scripts])
+    pow_header = make_pow_header(4 | marker)
+    pow_block = coin.block(pow_header + b'\x01' + funding_raw + b'\0', activation - 1)
+    funding = pow_block.transactions[0]
+    spending_raw = make_transaction(
+        inputs=[(funding.txid_rev, index, b'\x11' * 3757, 0xfffffffe)
+                for index in range(len(scripts))],
+        outputs=[(29_900_000, PQ_SCRIPT)],
+    )
+    pos_header = make_pos_header()
+    pos_header = pos_header[:4] + coin.header_hash_rev(pow_header) + pos_header[36:]
+    pos_block = coin.block(pos_header + b'\x01' + spending_raw + b'\0', activation)
+    assert len(pow_block.header) == 80 and len(pos_block.header) == 112
+    assert coin.header_prevhash_rev(pos_block.header) == coin.header_hash_rev(pow_block.header)
+    assert funding.serialize() == funding_raw
+    assert pos_block.transactions[0].serialize() == spending_raw
+    processor = object.__new__(BlockProcessor)
+    processor.coin = coin
+    processor._gil_enabled = True
+    processor.db = SimpleNamespace(
+        tx_counts={activation - 2: 0, activation - 1: 1, activation: 2},
+        history=Mock(), read_undo_info=Mock(),
+    )
+    processor.utxo_cache = {}
+    processor.touched_hashxs = set()
+    processor.touched_outpoints = set()
+    processor.undo_infos = {}
+    processor.tx_count = 2
+    processor.height = activation
+    with ThreadPoolExecutor(max_workers=2) as processor.pool_executor2:
+        processor.advance_txs_process_outputs(pow_block.transactions, height=activation - 1)
+        processor.advance_txs_process_inputs(pow_block.transactions, height=activation - 1, add_undo_info=True)
+        before = dict(processor.utxo_cache)
+        assert len(before) == len(scripts)
+        for index, address in enumerate((legacy_address, pq_address, policy_address)):
+            entry = before[funding.txid_rev + pack_txoutidx(index)]
+            assert entry[:HASHX_LEN] == coin.address_to_hashX(address)
+        processor.advance_txs_process_outputs(pos_block.transactions, height=activation)
+        processor.advance_txs_process_inputs(pos_block.transactions, height=activation, add_undo_info=True)
+        assert len(processor.utxo_cache) == 1
+        processor.db.read_undo_info.return_value = b''.join(processor.undo_infos[activation])
+        processor.backup_txs(pos_block.transactions, is_unspendable_legacy)
+    assert processor.utxo_cache == before
+    assert processor.tx_count == 1
 
 
 @pytest.mark.parametrize('votes,evidence', ((0, 0), (192, 0), (192, 16)))

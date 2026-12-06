@@ -785,12 +785,18 @@ class Verge(Coin):
         return bytes(result)
 
     @classmethod
+    def _is_pos_header(cls, header):
+        if len(header) < cls.BASIC_HEADER_SIZE:
+            raise CoinError('truncated Verge block header')
+        version, = struct.unpack_from('<I', header)
+        bits, = struct.unpack_from('<I', header, 72)
+        # Legacy PoW may set the marker bit; Core also requires zero nBits.
+        return bool(version & cls.POS_VERSION_BIT) and bits == 0
+
+    @classmethod
     def block_header(cls, block, height):
         '''Return an 80-byte PoW header or a 112-byte PoS header.'''
-        if len(block) < 4:
-            raise CoinError('truncated Verge block version')
-        version, = struct.unpack_from('<I', block)
-        size = (cls.POS_HEADER_SIZE if version & cls.POS_VERSION_BIT
+        size = (cls.POS_HEADER_SIZE if cls._is_pos_header(block)
                 else cls.BASIC_HEADER_SIZE)
         if len(block) < size:
             raise CoinError('truncated Verge block header')
@@ -799,10 +805,7 @@ class Verge(Coin):
     @classmethod
     def header_hash_rev(cls, header):
         '''Given a header return the hash.'''
-        if len(header) < 4:
-            raise CoinError('truncated Verge block version')
-        version, = struct.unpack_from('<I', header)
-        if version & cls.POS_VERSION_BIT:
+        if cls._is_pos_header(header):
             if len(header) != cls.POS_HEADER_SIZE:
                 raise CoinError('invalid Verge PoS header length')
             return double_sha256(header)

@@ -33,7 +33,11 @@ Set `COIN=Verge` and select `NET=mainnet`, `NET=testnet`, or `NET=regtest`.
 Connect to an unpruned Verge Core daemon with `txindex=1`, using a separate
 ElectrumX database for each network. Mainnet's configured PoS transition is
 height 9,780,000; public testnet transitions at height 5,000. The server parses
-the header version rather than using that height to validate consensus.
+the header marker together with zero `nBits`, matching Core's wire-format
+discriminator rather than using that height to validate consensus. Legacy PoW
+headers keep their 80-byte encoding and Scrypt block IDs, including headers
+that set the PoS marker bit with nonzero `nBits`. PQPoS headers are 112 bytes
+and use double SHA-256 block IDs.
 Installing this server does not enable PQ consensus on the daemon.
 
 Both legacy Base58 addresses and native PQ Bech32m addresses are supported.
@@ -49,6 +53,18 @@ the correct locking script, implement PQ key management/signing and backups,
 and understand 112-byte PoS headers and timestamped replay-protected
 transactions. Updating ElectrumX alone does not add those wallet features.
 Broadcasts remain subject to the daemon's activation and transaction rules.
+PQ destinations can receive funds during the daemon's pre-PoS preparation
+phase while blocks are still PoW; there is no separate ElectrumX activation
+switch. Both single-key PQ and PQ multisig scripts are indexed before and
+after the transition. A recovery phrase can support PQ keys only if the mobile
+wallet implements a deterministic PQ derivation and recovery scheme; do not
+send recovery phrases or private keys to ElectrumX.
+
+Header subscriptions and single-header responses retain each block's actual
+format. Protocol 1.6+ header batches return individual headers, including
+batches crossing the PoW/PQPoS boundary. Older protocol versions retain the
+concatenated-hex response; clients must split it using the same marker and
+`nBits` discriminator, not a fixed 80-byte stride.
 
 Bond and unbond outputs remain indexed under their complete locking scripts,
 not the ordinary withdrawal address's script hash. Bond-aware clients must

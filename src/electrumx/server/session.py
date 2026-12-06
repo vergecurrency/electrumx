@@ -1983,13 +1983,13 @@ class ElectrumX(SessionBase):
             result.update(await self._merkle_proof(cp_height, last_height))
 
         cursor = 0
-        height = 0
-        while cursor < len(headers):
-            next_cursor = self.db.header_offset(height + 1)
+        # Disk offsets are absolute; the returned batch starts at start_height.
+        offset_start = self.db.header_offset(start_height) if count else 0
+        for height in range(start_height, start_height + count):
+            next_cursor = self.db.header_offset(height + 1) - offset_start
             header = headers[cursor:next_cursor]
             result['headers'].append(header.hex())
             cursor = next_cursor
-            height += 1
 
         self.bump_cost(cost)
         return result
