@@ -2678,7 +2678,7 @@ class SmartCashElectrumX(DashElectrumX):
 class VergeElectrumX(ElectrumX):
     async def phandle_server_features_async(self):
         features = await super().phandle_server_features_async()
-        features['verge'] = await self.daemon.pq_capabilities()
+        features['verge'] = await self.session_mgr.daemon.pq_capabilities()
         return features
 
 

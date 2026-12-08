@@ -91,7 +91,7 @@ async def test_server_features_include_only_optional_verge_extension(protocol):
     session.env = SimpleNamespace(coin=Verge, report_services=[])
     session.protocol_tuple = protocol
     session.bump_cost = Mock()
-    session.daemon = daemon(Verge)
+    session.session_mgr = SimpleNamespace(daemon=daemon(Verge))
     result = await session.phandle_server_features_async()
     assert result['genesis_hash'] == Verge.GENESIS_HASH
     assert result['verge']['available'] is True
