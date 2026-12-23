@@ -194,14 +194,17 @@ class History:
 
         self.logger.info(f'backing up removed {nremoves:,d} history entries')
 
-    def get_txnums(self, hashX: bytes, limit: int = 1000) -> Iterable[int]:
+    def get_txnums(self, hashX: bytes, limit: int = 1000, *, start: int = 0) -> Iterable[int]:
         '''Generator that returns an unpruned, sorted list of tx_nums in the
         history of a hashX.  Includes both spending and receiving
         transactions.  By default yields at most 1000 entries.  Set
         limit to None to get them all.  '''
         limit = util.resolve_limit(limit)
         prefix = b'H' + hashX
-        for db_key, db_val in self.db.iterator(prefix=prefix):
+        entries = self.db.iterator(prefix=prefix)
+        if start:
+            entries.seek(prefix + pack_txnum(start))
+        for db_key, db_val in entries:
             tx_numb = db_key[-TXNUM_LEN:]
             if limit == 0:
                 return

@@ -47,6 +47,7 @@ from electrumx.lib.tx import Tx
 import electrumx.lib.tx_dash as lib_tx_dash
 import electrumx.lib.tx_axe as lib_tx_axe
 import electrumx.server.block_processor as block_proc
+from electrumx.server.verge import VergeBlockProcessor
 import electrumx.server.daemon as daemon
 from electrumx.server.session import (ElectrumX, DashElectrumX,
                                       SmartCashElectrumX, AuxPoWElectrumX,
@@ -714,6 +715,8 @@ class Verge(Coin):
     DESERIALIZER = lib_tx.DeserializerVerge
     DAEMON = daemon.VergeDaemon
     SESSIONCLS = VergeElectrumX
+    BLOCK_PROCESSOR = VergeBlockProcessor
+    STEALTHPQ_HEIGHT = 9_759_120
 
     POS_VERSION_BIT = 1 << 15
     POS_HEADER_SIZE = 112
@@ -820,6 +823,7 @@ class Verge(Coin):
 
 class VergeTestnet(Verge):
     NET = 'testnet'
+    STEALTHPQ_HEIGHT = 1
     P2PKH_VERBYTE = bytes((115,))
     P2SH_VERBYTES = (bytes((198,)),)
     GENESIS_HASH = ('000005e0bb94e3a30a565d1a14ad95a18'
@@ -834,6 +838,7 @@ class VergeTestnet(Verge):
 
 class VergeRegtest(Verge):
     NET = 'regtest'
+    STEALTHPQ_HEIGHT = 1
     P2PKH_VERBYTE = bytes((111,))
     P2SH_VERBYTES = (bytes((196,)),)
     GENESIS_HASH = ('65b4e101cacf3e1e4f3a9237e3a74ffd'
