@@ -376,8 +376,10 @@ class BlockProcessor:
         daemon_height = self.daemon.cached_height()
         coin = self.coin
         tail_count = daemon_height - max(self.height, coin.TX_COUNT_HEIGHT)
-        # Damp the initial enthusiasm
-        realism = max(2.0 - 0.9 * self.height / coin.TX_COUNT_HEIGHT, 1.0)
+        # A genesis-only transaction baseline needs no early-sync damping.
+        realism = 1.0
+        if coin.TX_COUNT_HEIGHT:
+            realism = max(2.0 - 0.9 * self.height / coin.TX_COUNT_HEIGHT, 1.0)
         return (tail_count * coin.TX_PER_BLOCK +
                 max(coin.TX_COUNT - self.tx_count, 0)) * realism
 
