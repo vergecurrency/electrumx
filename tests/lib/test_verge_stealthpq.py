@@ -9,12 +9,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from aiorpcx import RPCError
 
-from electrumx.lib.coins import Coin, VergeTestnet
+from electrumx.lib.coins import Coin, VergeRegtest, VergeTestnet
 from electrumx.lib.hash import hash_to_hex_str
 from electrumx.lib.script import is_unspendable_legacy
 from electrumx.server.block_processor import BlockProcessor, ChainError
 from electrumx.server.history import History
-from electrumx.server.session import ElectrumX, VergeElectrumX
+from electrumx.server.session import ElectrumX
 from electrumx.server.verge import CHECKPOINT, LABELS, PAGE_SIZE, frame_kind, labels
 from .test_verge import make_pos_header, make_transaction, PQ_SCRIPT, MULTISIG_SCRIPT
 
@@ -97,6 +97,17 @@ def processor():
     return bp
 
 
+@pytest.mark.parametrize('coin', (VergeTestnet, VergeRegtest))
+def test_sync_estimate_with_genesis_baseline(coin):
+    bp = object.__new__(coin.BLOCK_PROCESSOR)
+    bp.coin = coin
+    bp.daemon = SimpleNamespace(cached_height=lambda: 5)
+    bp.height, bp.tx_count = -1, 0
+    assert bp.estimate_txs_remaining() == 6.0
+    bp.height, bp.tx_count = 2, 3
+    assert bp.estimate_txs_remaining() == 3.0
+
+
 def test_index_and_rollback():
     assert Coin.BLOCK_PROCESSOR is BlockProcessor
     bp = processor()
@@ -149,7 +160,7 @@ async def test_paged_lookup():
     bp.db.DBError = RuntimeError
     bp.db.history.add_unflushed([[LABELS['SPR']]] * (2 + PAGE_SIZE), 1)
     bp.db.history.flush()
-    s = object.__new__(VergeElectrumX)
+    s = object.__new__(bp.coin.SESSIONCLS)
     s.bump_cost = Mock()
     s.coin, s.db = bp.coin, bp.db
     s.env = SimpleNamespace(coin=bp.coin, report_services=[])

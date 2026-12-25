@@ -9,7 +9,6 @@
 daemon.'''
 
 import asyncio
-import copy
 import itertools
 import time
 from calendar import timegm
@@ -405,67 +404,6 @@ class Daemon:
 
         If the daemon has not been queried yet this returns None.'''
         return self._height
-
-
-class VergeDaemon(Daemon):
-    PQ_INFO_CACHE_SECONDS = 30
-    PQ_INFO_TIMEOUT_SECONDS = 5
-    PQ_PUBLIC_OBJECT_FIELDS = {
-        'activation': ('bond_rules_height', 'pq_spending_height', 'pos_height'),
-        'addresses': ('encoding', 'hrp', 'accepted_hrps', 'has_witness_version', 'key_id_bytes',
-                      'single_key_payload_bytes', 'single_key_script_type', 'multisig_payload_version',
-                      'multisig_payload_bytes', 'multisig_script_type'),
-        'headers': ('pow_bytes', 'pos_bytes', 'pos_version_bit', 'pos_discriminator_nbits',
-                    'pos_required_nonce', 'pow_block_id_hash', 'pos_block_id_hash'),
-        'transactions': ('timestamp', 'segwit', 'pos_version', 'pos_replay_marker', 'pos_sighash_flag'),
-        'signing': ('algorithm', 'backend_available', 'key_seed_bytes', 'public_key_bytes',
-                    'signature_bytes', 'key_id_hash', 'key_id_domain', 'transaction_context',
-                    'pos_replay_domain', 'producer_authentication', 'eligibility_scheme'),
-    }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._pq_info_lock = asyncio.Lock()
-        self._pq_info_cache = (None, 0)
-
-    async def pq_capabilities(self):
-        '''Shared, bounded public capability lookup; never proxy wallet RPCs.'''
-        async with self._pq_info_lock:
-            cached, sampled = self._pq_info_cache
-            if cached is not None and time.monotonic() - sampled < self.PQ_INFO_CACHE_SECONDS:
-                return copy.deepcopy(cached)
-            result = {'available': False, 'status': 'unavailable'}
-            try:
-                info = await asyncio.wait_for(self._send_single('getpqinfo'), self.PQ_INFO_TIMEOUT_SECONDS)
-                network = {'mainnet': 'main', 'testnet': 'test', 'regtest': 'regtest'}[self.coin.NET]
-                if (not isinstance(info, dict) or info.get('schema_version') != 1
-                        or type(info.get('schema_version')) is not int
-                        or info.get('network_id') != {'mainnet': 1, 'testnet': 2, 'regtest': 3}[self.coin.NET]
-                        or type(info.get('network_id')) is not int
-                        or info.get('genesis_hash') != self.coin.GENESIS_HASH
-                        or info.get('network') != network
-                        or info.get('atomic_units_per_coin') != self.coin.VALUE_PER_COIN
-                        or info.get('addresses', {}).get('hrp') != self.coin.PQ_HRPS[0]):
-                    raise ValueError('incompatible PQ capability identity')
-                fields = ('schema_version', 'network', 'network_id', 'genesis_hash',
-                          'atomic_units_per_coin', 'activation', 'addresses', 'headers',
-                          'transactions', 'signing')
-                result = {field: info[field] for field in fields}
-                if not all(isinstance(result[field], dict)
-                           for field in ('activation', 'addresses', 'headers', 'transactions', 'signing')):
-                    raise ValueError('invalid PQ capability objects')
-                for field, allowed in self.PQ_PUBLIC_OBJECT_FIELDS.items():
-                    result[field] = {key: result[field][key] for key in allowed if key in result[field]}
-                result.update(available=True, status='available')
-            except DaemonError as error:
-                if error.args and isinstance(error.args[0], dict) and error.args[0].get('code') == JSONRPC.METHOD_NOT_FOUND:
-                    result = {'available': False, 'status': 'unsupported'}
-            except (asyncio.TimeoutError, aiohttp.ClientError, OSError):
-                pass
-            except (KeyError, TypeError, ValueError, AttributeError):
-                result = {'available': False, 'status': 'incompatible'}
-            self._pq_info_cache = (result, time.monotonic())
-            return copy.deepcopy(result)
 
 
 class DashDaemon(Daemon):

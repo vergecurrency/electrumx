@@ -46,7 +46,6 @@ from electrumx.lib.text import sessions_lines
 from electrumx.lib.tx import TXOSpendStatus, TxOutpoint
 from electrumx.server.daemon import DaemonError
 from electrumx.server.transport import PaddedRSTransport
-from electrumx.server import verge
 
 if TYPE_CHECKING:
     from electrumx.server.db import DB
@@ -1984,13 +1983,13 @@ class ElectrumX(SessionBase):
             result.update(await self._merkle_proof(cp_height, last_height))
 
         cursor = 0
-        # Disk offsets are absolute; the returned batch starts at start_height.
-        offset_start = self.db.header_offset(start_height) if count else 0
-        for height in range(start_height, start_height + count):
-            next_cursor = self.db.header_offset(height + 1) - offset_start
+        height = 0
+        while cursor < len(headers):
+            next_cursor = self.db.header_offset(height + 1)
             header = headers[cursor:next_cursor]
             result['headers'].append(header.hex())
             cursor = next_cursor
+            height += 1
 
         self.bump_cost(cost)
         return result
@@ -2674,46 +2673,6 @@ class SmartCashElectrumX(DashElectrumX):
         if result is not None:
             return result
         return None
-
-
-class VergeElectrumX(ElectrumX):
-    def set_request_handlers(self, ptuple):
-        super().set_request_handlers(ptuple)
-        self.request_handlers['blockchain.verge.stealthpq.get'] = self.stealthpq_get
-
-    async def phandle_server_features_async(self):
-        features = await super().phandle_server_features_async()
-        features['verge'] = await self.session_mgr.daemon.pq_capabilities()
-        if features['verge']['available'] and self.session_mgr.bp.stealth_ready:
-            features['verge']['stealthpq'] = {
-                'version': 1, 'from_height': self.coin.STEALTHPQ_HEIGHT,
-                'through_height': self.db.db_height, 'max_blocks': verge.MAX_BLOCKS,
-                'page_size': verge.PAGE_SIZE,
-            }
-        return features
-
-    @retry_on_chain_sync_error(check_chaintip=True)
-    async def stealthpq_get(self, kind, start, end, cursor=0):
-        self.bump_cost(0.5)
-        if not self.session_mgr.bp.stealth_ready:
-            raise RPCError(BAD_REQUEST, 'StealthPQ index unavailable')
-        if (not isinstance(kind, str) or kind not in verge.LABELS or
-                any(type(v) is not int for v in (start, end, cursor)) or
-                not self.coin.STEALTHPQ_HEIGHT <= start <= end <= self.db.db_height or
-                end - start >= verge.MAX_BLOCKS or cursor < 0):
-            raise RPCError(BAD_REQUEST, 'invalid StealthPQ range')
-        try:
-            first, stop = self.db.tx_counts[start - 1], self.db.tx_counts[end]
-            if cursor and not first <= cursor < stop:
-                raise RPCError(BAD_REQUEST, 'invalid StealthPQ cursor')
-            rows, more = await run_in_thread(
-                verge.read_page, self.db, kind, cursor or first, stop)
-            anchor, = await self.db.fs_block_hashes_rev(end, 1)
-        except (IndexError, self.db.DBError) as e:
-            raise ChainSyncError() from e
-        self.bump_cost(len(rows) * 0.01)
-        return {'kind': kind, 'start': start, 'end': end,
-                'block_hash': hash_to_hex_str(anchor), 'transactions': rows, 'next': more}
 
 
 class AuxPoWElectrumX(ElectrumX):

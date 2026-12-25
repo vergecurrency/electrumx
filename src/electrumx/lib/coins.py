@@ -46,13 +46,13 @@ import electrumx.lib.tx as lib_tx
 from electrumx.lib.tx import Tx
 import electrumx.lib.tx_dash as lib_tx_dash
 import electrumx.lib.tx_axe as lib_tx_axe
+from electrumx.lib.tx_verge import DeserializerVerge
 import electrumx.server.block_processor as block_proc
-from electrumx.server.verge import VergeBlockProcessor
 import electrumx.server.daemon as daemon
 from electrumx.server.session import (ElectrumX, DashElectrumX,
                                       SmartCashElectrumX, AuxPoWElectrumX,
-                                      NameIndexElectrumX, NameIndexAuxPoWElectrumX,
-                                      VergeElectrumX)
+                                      NameIndexElectrumX, NameIndexAuxPoWElectrumX)
+from electrumx.server.verge import VergeBlockProcessor, VergeDaemon, VergeElectrumX
 
 
 @dataclass(slots=True)
@@ -712,8 +712,8 @@ class Verge(Coin):
     TX_COUNT_HEIGHT = 3082138
     TX_PER_BLOCK = 1
     STATIC_BLOCK_HEADERS = False
-    DESERIALIZER = lib_tx.DeserializerVerge
-    DAEMON = daemon.VergeDaemon
+    DESERIALIZER = DeserializerVerge
+    DAEMON = VergeDaemon
     SESSIONCLS = VergeElectrumX
     BLOCK_PROCESSOR = VergeBlockProcessor
     STEALTHPQ_HEIGHT = 9_759_120
@@ -829,7 +829,7 @@ class VergeTestnet(Verge):
     GENESIS_HASH = ('000005e0bb94e3a30a565d1a14ad95a18'
                     '9d47ca45c5bbbe48ee7a32eab8cb980')
     RPC_PORT = 20104
-    PEERS = []
+    PEERS = ['testnet.electrum-verge.cloud s51002 t51001']
     TX_COUNT = 1
     TX_COUNT_HEIGHT = 0
     POS_ACTIVATION_HEIGHT = 5000

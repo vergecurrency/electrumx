@@ -6,7 +6,6 @@ import pytest
 
 from electrumx.lib.coins import Verge, VergeTestnet, VergeRegtest
 from electrumx.server.daemon import DaemonError
-from electrumx.server.session import VergeElectrumX
 
 
 def capabilities(coin):
@@ -87,7 +86,7 @@ async def test_capability_timeout_does_not_break_legacy_queries():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('protocol', ((1, 4), (1, 6), (1, 7)))
 async def test_server_features_include_only_optional_verge_extension(protocol):
-    session = object.__new__(VergeElectrumX)
+    session = object.__new__(Verge.SESSIONCLS)
     session.env = SimpleNamespace(coin=Verge, report_services=[])
     session.protocol_tuple = protocol
     session.bump_cost = Mock()

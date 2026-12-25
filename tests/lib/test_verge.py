@@ -29,13 +29,13 @@ import pytest
 from electrumx.lib.coins import Coin, CoinError, Verge, VergeTestnet, VergeRegtest
 from electrumx.lib.hash import Base58, double_sha256, HASHX_LEN, sha256
 from electrumx.lib.script import is_unspendable_legacy
-from electrumx.lib.tx import DeserializerVerge
+from electrumx.lib.tx_verge import DeserializerVerge
 from electrumx.lib.util import pack_varbytes, pack_varint
 from electrumx.server.block_processor import BlockProcessor
 from electrumx.server.db import UTXO
 from electrumx.server.db_util import pack_txoutidx
 from electrumx.server.mempool import MemPool, MemPoolAPI
-from electrumx.server.session import ElectrumX, scripthash_to_hashX, spk_to_scripthash
+from electrumx.server.session import scripthash_to_hashX, spk_to_scripthash
 
 
 POS_VERSION = Verge.POS_VERSION_BIT | 2
@@ -202,7 +202,8 @@ def test_network_constants_match_core():
         assert coin.decimal_value(1) == Decimal('0.000001')
     assert Coin.VALUE_PER_COIN == 100_000_000
     assert Coin.DEFAULT_MAX_SEND == 8_100_000
-    assert not VergeTestnet.PEERS and not VergeRegtest.PEERS
+    assert 'testnet.electrum-verge.cloud s51002 t51001' in VergeTestnet.PEERS
+    assert not VergeRegtest.PEERS
 
 
 @pytest.mark.parametrize('coin,timestamp,nonce,merkle', (
@@ -389,7 +390,7 @@ async def test_mobile_header_batches_across_transition(coin, protocol, delta,
     def header_offset(height):
         return min(height, activation) * 80 + max(0, height - activation) * 112
 
-    session = object.__new__(ElectrumX)
+    session = object.__new__(coin.SESSIONCLS)
     session.protocol_tuple = protocol
     session.db = SimpleNamespace(
         read_headers=AsyncMock(return_value=(b''.join(headers), available)),
@@ -399,7 +400,8 @@ async def test_mobile_header_batches_across_transition(coin, protocol, delta,
     proof = {'root': '44' * 32, 'branch': ['55' * 32]}
     session._merkle_proof = AsyncMock(return_value=proof)
     cp_height = start + max(available, requested) if with_checkpoint else 0
-    result = await session.phandle_block_headers(start, requested, cp_height)
+    session.set_request_handlers(protocol)
+    result = await session.request_handlers['blockchain.block.headers'](start, requested, cp_height)
     assert result['count'] == available
     assert result['max'] == session.MAX_CHUNK_SIZE
     if protocol >= (1, 6):
@@ -575,7 +577,7 @@ async def test_mobile_balance_history_utxo_and_subscription_handlers(coin, polic
     scripthash = spk_to_scripthash(script.hex())
     hashX = coin.address_to_hashX(address)
     utxo = UTXO(tx_num=1, tx_pos=0, txid_rev=KEY_ID, height=9000, value=5_000_000)
-    session = object.__new__(ElectrumX)
+    session = object.__new__(coin.SESSIONCLS)
     session.db = SimpleNamespace(all_utxos=AsyncMock(return_value=[utxo]))
     session.mempool = SimpleNamespace(
         balance_delta=AsyncMock(return_value=-100_000),
